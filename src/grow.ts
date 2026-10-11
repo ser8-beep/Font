@@ -7,6 +7,7 @@ import { libraryGlyph, loadAtlas, optionsFor, rankSets } from './library';
 import type { LibrarySet } from './library-types';
 import { looksOfArray, matchLetters } from './match';
 import type { Letter, Photo } from './state';
+import { useMadeLetters, type Made } from './made';
 import { assignThemes, normalise, type ThemeShare } from './themes';
 
 export { normalise, type ThemeShare };
@@ -117,6 +118,12 @@ export interface Alphabet {
   done: number;
   total: number;
   failed: boolean;
+  /** The material the rest is AI-made from, while that is on and possible (null: the letter library). */
+  made: Made | null;
+  /** Why AI-made letters can't be made here, when they were asked for (the library fills in). */
+  madeBlocked: string | null;
+  /** AI-made letters that came from the library instead, because they couldn't be made. */
+  madeMissed: string[];
 }
 
 /**
@@ -132,12 +139,17 @@ export function useAlphabet(
   enabled: boolean,
   mix: Record<string, number> | null,
   alphabet: string | null,
+  madeFrom: Made | null = null,
 ): Alphabet {
   const sig = useMemo(() => [...captured.values()].map((x) => x.id).join(';'), [captured]);
   const chars = useMemo(() => alphabetChars(casesOf(captured.keys())), [captured]);
   const todo = useMemo(() => chars.filter((c) => !captured.has(c)), [chars, captured]);
   const [matched, setMatched] = useState<Match | null>(null);
   const [atlases, setAtlases] = useState<Map<string, RGBAImage>>(new Map());
+  // AI-made letters in the kid's material, when asked for; the library fills in any that can't be made.
+  const ai = useMadeLetters(madeFrom, todo, seeds, enabled && !!madeFrom);
+  const made = madeFrom && !ai.blocked ? madeFrom : null;
+  const fromLibrary = useMemo(() => (made ? new Set(ai.failed.keys()) : null), [made, ai.failed]);
 
   useEffect(() => {
     if (!enabled || !captured.size || matched?.sig === sig) return;
@@ -169,8 +181,10 @@ export function useAlphabet(
     const set = mix && normalise(mix);
     if (set && set.length) return { themes: set, themesFrom: 'mix' };
     if (tagged.size) return { themes: normalise(Object.fromEntries(tagged)), themesFrom: 'tags' };
-    return { themes: guess[0] ? [{ id: guess[0], share: 100 }] : [], themesFrom: 'guess' };
-  }, [mix, tagged, guess]);
+    // AI-made letters know their theme from what Claude saw; otherwise the photo's best guess.
+    const best = madeFrom?.theme ?? guess[0];
+    return { themes: best ? [{ id: best, share: 100 }] : [], themesFrom: 'guess' };
+  }, [mix, tagged, guess, madeFrom]);
   const category = themes[0]?.id ?? '';
 
   // Each theme's alphabets, best first; the main theme's starts with the one the kid picked.
@@ -209,7 +223,8 @@ export function useAlphabet(
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    const need = new Set([...picks.values()].map((p) => p.choice.set).filter((s) => !atlases.has(s.atlas)));
+    const used = [...picks].filter(([ch]) => !fromLibrary || fromLibrary.has(ch)).map(([, p]) => p);
+    const need = new Set(used.map((p) => p.choice.set).filter((s) => !atlases.has(s.atlas)));
     for (const set of need) {
       loadAtlas(set)
         .then((img) => live && setAtlases((m) => new Map(m).set(set.atlas, img)))
@@ -218,20 +233,31 @@ export function useAlphabet(
     return () => {
       live = false;
     };
-  }, [enabled, picks, atlases]);
+  }, [enabled, picks, atlases, fromLibrary]);
 
   const { grown, options } = useMemo(() => {
     const grown = new Map<string, LetterGlyph>();
     const options = new Map<string, number>();
     for (const [ch, { choice, count }] of picks) {
+      if (fromLibrary && !fromLibrary.has(ch)) continue;
       options.set(ch, count);
       const atlas = atlases.get(choice.set.atlas);
       if (atlas) grown.set(ch, libraryGlyph(choice, atlas, ch));
     }
+    if (made) {
+      // "Try another" makes a new one.
+      for (const [ch, g] of ai.letters) {
+        grown.set(ch, g);
+        options.set(ch, 2);
+      }
+    }
     return { grown, options };
-  }, [picks, atlases]);
+  }, [picks, atlases, made, fromLibrary, ai.letters]);
   const failed = !!current && 'error' in current;
-  // Until the photo has been looked at, every missing letter is still to come.
-  const total = category ? picks.size : todo.length;
-  return { category, themes, themesFrom, tagged, themeOf, guess, sets, nextSet, grown, options, chars, done: failed ? total : grown.size, total, failed };
+  // Until the photo has been looked at, every missing letter is still to come (AI-made ones don't wait for it).
+  const total = made ? todo.length : category ? picks.size : todo.length;
+  const madeMissed = made ? [...ai.failed.keys()] : [];
+  // A letter that couldn't be made and that the library doesn't have either (once the photo has been looked at) won't come.
+  const done = made ? grown.size + (current ? madeMissed.filter((ch) => !picks.has(ch)).length : 0) : failed ? total : grown.size;
+  return { category, themes, themesFrom, tagged, themeOf, guess, sets, nextSet, grown, options, chars, done, total, failed: !made && failed, made, madeBlocked: madeFrom ? ai.blocked : null, madeMissed };
 }

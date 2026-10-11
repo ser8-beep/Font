@@ -4,9 +4,8 @@
 //
 // Each image is named <category>_<LETTER>_<variation>.(png|jpg|webp), one row of
 // alphabet-repository/generation_brief.csv. The letter is found on its plain background with the
-// same segmentation the app uses for kids' photos, cut out with a 1px feathered edge (the
-// background colour taken back out of edge pixels, so there is no white halo), and saved as
-// <category>/<LETTER>/gen-<category>-<variation>_<LETTER>_upper.png with a manifest entry
+// same segmentation the app uses for kids' photos, cut out without a light rim (src/cutout.ts),
+// and saved as <category>/<LETTER>/gen-<category>-<variation>_<LETTER>_upper.png with a manifest entry
 // (source gen-<category>-<variation>, generated: true). coverage.csv is recounted.
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import type { RGBAImage } from '../src/core/image';
-import { analyse, cleanLetter } from '../src/core/segment';
+import { cutOut } from '../src/cutout';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -54,38 +53,14 @@ for (const name of readdirSync(folder).sort()) {
   if (!m) continue;
   const [, category, letter, variation] = m;
   const img = load(join(folder, name));
-  const an = analyse(img, { expected: 1 });
-  const blob = an.blobs[0];
-  if (!blob) {
+  const cut = cutOut(img);
+  if (!cut) {
     console.log(`${name}: no letter found, skipped`);
     continue;
   }
-  const c = cleanLetter(img, an, blob, { bolder: 0, fillHoles: false });
-  // The plain background colour, from the picture's border.
-  let br = 0, bg = 0, bb = 0, bn = 0;
-  for (let x = 0; x < img.width; x += 4) for (const y of [0, img.height - 1]) {
-    const i = (y * img.width + x) * 4;
-    br += img.data[i]; bg += img.data[i + 1]; bb += img.data[i + 2]; bn++;
-  }
-  br /= bn; bg /= bn; bb /= bn;
-  const { x: bx, y: by, w, h } = c.box;
+  const { width: w, height: h } = cut.image;
   const out = new PNG({ width: w, height: h });
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : c.mask.data[y * w + x]);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      // 1px feather: average the mask over the pixel and its neighbours.
-      let s = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += at(x + dx, y + dy);
-      const a = at(x, y) ? Math.max(s / 9, 0.5) : s / 18;
-      const i = ((y + by) * img.width + x + bx) * 4, o = (y * w + x) * 4;
-      // Take the background back out of partly covered pixels.
-      const un = (v: number, b: number) => Math.max(0, Math.min(255, a > 0 ? (v - (1 - a) * b) / a : v));
-      out.data[o] = un(img.data[i], br);
-      out.data[o + 1] = un(img.data[i + 1], bg);
-      out.data[o + 2] = un(img.data[i + 2], bb);
-      out.data[o + 3] = Math.round(a * 255);
-    }
-  }
+  out.data.set(cut.image.data);
   const source = `gen-${category}-${variation}`;
   const file = `${category}/${letter}/${source}_${letter}_upper.png`;
   mkdirSync(join(REPO, category, letter), { recursive: true });

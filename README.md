@@ -41,7 +41,7 @@ There are three ways to run it. Pick the one that suits the room:
 | **Served from the facilitator laptop** | `npm run room`, then kids open `http://<facilitator-ip>:8787` | ⚠️ see below | ✅ once the page is open |
 | **Local dev** | `npm run dev` | ✅ on localhost | n/a |
 
-**As a claude.ai link.** `npm run build:artifact` writes `dist-artifact/artifact.html` (about 3 MB) and `dist-artifact/atlases/*.webp`, the letter pictures, and `dist-artifact/backgrounds/*.webp`, the full-size background pictures. Publish the page as a claude.ai artifact with the pictures as files beside it at `atlases/<name>.webp` and `backgrounds/<id>.webp`. The page loads a category's pictures only when a kid uses that category, so it opens fast and stays under claude.ai's 16 MB page limit however many alphabets are added. (The USB single file, `dist-single/index.html`, still carries everything inside it.) That viewer blocks the webcam and the room wall, so there attendees add photos by choosing a file, dragging it onto the page or pasting it. Saving the font and the poster asks the viewer to confirm.
+**As a claude.ai link.** `npm run build:artifact` writes `dist-artifact/artifact.html` (about 3 MB) and `dist-artifact/atlases/*.webp`, the letter pictures, and `dist-artifact/backgrounds/*.webp`, the full-size background pictures. Publish the page as a claude.ai artifact with the pictures as files beside it at `atlases/<name>.webp` and `backgrounds/<id>.webp`. The page loads a category's pictures only when a kid uses that category, so it opens fast and stays under claude.ai's 16 MB page limit however many alphabets are added. (The USB single file, `dist-single/index.html`, still carries everything inside it.) That viewer blocks the webcam and the room wall, so there attendees add photos by choosing a file, dragging it onto the page or pasting it. Saving the font and the poster asks the viewer to confirm. The page declares the capabilities `db` (feedback), `user`, `downloads`, `sample` and `mcp` (Figma `generate_image`) for AI-made letters; a page that uses connectors can't be shared publicly, only with people in the organisation.
 
 **Webcams and LAN addresses.** Chrome only allows the webcam on `https://`, `localhost` or `file://` pages. A page served from `http://192.168.x.x` can't use the webcam, so kids get only **Choose a photo** (phones still open their camera from that button). If kids need the laptop webcam *and* the room wall, open the single file (`file://`) and enter the room-wall address on the Save screen under **Room wall…**. That address is remembered on each laptop.
 
@@ -119,6 +119,17 @@ How a letter is chosen (`src/library.ts`):
 3. The cut-out goes into the font as is: its traced outline in `glyf`, its photo in the colour tables.
 
 Small letters exist only in a few alphabets; elsewhere a small-letter font uses capitals. Fonts are letters only for now.
+
+### AI-made letters in the kid's own material
+
+When every letter a kid photographs is made of one kind of thing (PLAY all in chocolates, say), the rest of the alphabet is made of that thing too, with AI, instead of coming from the library (`src/made.ts`). This works only on the claude.ai link, where the page can use the viewer's Claude and connectors:
+
+1. **What is it made of?** On the A–Z step Claude looks at the kid's cut-out letters (the `sample` capability) and answers whether they are all one material, its name ("chocolates"), how it looks ("milk and dark chocolate squares, foil-wrapped truffles") and its nearest library theme.
+2. **Making the letters.** If it's one material, each missing letter is drawn by the **Figma connector's `generate_image`** (the `mcp` capability, three at a time): an overhead photo of that letter built only from the material on white. The page gets back Figma's preview picture (up to 256 px), finds the letter with the same segmentation used for kids' photos and cuts it out without a pale rim (`src/cutout.ts`), then traces it into the font like a library letter.
+3. **The kid stays in charge.** The A–Z step says what's happening; **Try another** makes a new version of a letter; **Change it** makes the rest from something else (any material the kid types); **Use real object alphabets** goes back to the library. Kids whose letters mix materials can type a material and press **Make them**.
+4. **When it can't.** A letter that fails for a passing reason comes from the library and is tried again on the next pass. If the connector is missing, not allowed, or Figma refuses (no AI credits), the step says why and the library fills in everything.
+
+Each letter is one Figma AI image (paid in Figma AI credits on the plan in `PLAN`, about 22 per alphabet). Pictures are kept for the page's session only. The facilitator's claude.ai account needs the Figma connector, and the page asks once to use Claude and once to use Figma.
 
 ### The object-type repository
 

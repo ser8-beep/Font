@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { tableColour } from './backdrop';
 import { glyphMap } from './font';
 import { useAlphabet } from './grow';
+import { readMaterial, useCanMake, type Reading } from './made';
 import { warmPictures } from './pictures';
 import { processPhoto } from './photo';
 import { GROW_STEPS, initialState, inWordOrder, reducer, STEPS, type Letter, type Step } from './state';
@@ -55,7 +56,27 @@ function Station() {
 
   // The letters the kid made, then the whole font: grown letters with the kid's own on top.
   const captured = useMemo(() => glyphMap(s.letters, s.photos), [s.letters, s.photos]);
-  const alphabet = useAlphabet(captured, s.letters, s.photos, s.seeds, GROW_STEPS.includes(s.step), s.mix, s.alphabet);
+  // AI-made letters in the kid's own material: only where the viewer can call the picture maker.
+  const canMake = useCanMake();
+  const growing = GROW_STEPS.includes(s.step);
+  const alphabet = useAlphabet(captured, s.letters, s.photos, s.seeds, growing, s.mix, s.alphabet, canMake ? s.made : null);
+  // What the kid's letters are made of; when it's all one thing, the rest is made of it too.
+  const [reading, setReading] = useState<Reading | null>(null);
+  const capturedSig = useMemo(() => [...captured.values()].map((g) => g.id).join(';'), [captured]);
+  useEffect(() => {
+    if (!canMake || !growing || !captured.size) return;
+    let live = true;
+    readMaterial(capturedSig, [...captured.values()]).then((r) => {
+      if (!live) return;
+      setReading(r);
+      if (r?.same) dispatch({ type: 'made', made: { material: r.material, look: r.look, theme: r.theme }, auto: true });
+    });
+    return () => {
+      live = false;
+    };
+    // captured only matters through its ids.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canMake, growing, capturedSig]);
   const map = useMemo(() => new Map([...alphabet.grown, ...captured]), [alphabet.grown, captured]);
   // Once the alphabet is finished, quietly start on the font's photo letters for the Save step.
   const finished = alphabet.done >= alphabet.total;
@@ -184,6 +205,10 @@ function Station() {
             onAlphabet={(alphabet) => dispatch({ type: 'alphabet', alphabet })}
             onReroll={(ch) => dispatch({ type: 'reroll', char: ch })}
             onAddMore={addMore}
+            canMake={canMake}
+            asked={s.made}
+            reading={reading}
+            onMade={(made) => dispatch({ type: 'made', made })}
           />
         )}
         {s.step === 'type' && (

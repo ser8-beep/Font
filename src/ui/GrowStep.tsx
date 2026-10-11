@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CATEGORY_IDS, CATEGORY_LABELS, ideasFor } from '../core/alphabet';
 import type { LetterGlyph } from '../font';
 import { normalise, type Alphabet, type ThemeShare } from '../grow';
+import type { Made, Reading } from '../made';
 import { GlyphView } from './TextRender';
 
 interface Props {
@@ -14,6 +15,14 @@ interface Props {
   onReroll: (ch: string) => void;
   /** Photograph another letter (ch: the one to add, when known). */
   onAddMore: (ch?: string) => void;
+  /** AI-made letters can be asked for here (the viewer can call the picture maker). */
+  canMake: boolean;
+  /** The material the kid asked for (the app may still have to use the library). */
+  asked: Made | null;
+  /** What the app thinks the kid's letters are made of. */
+  reading: Reading | null;
+  /** Make the rest from this material (null: from the letter library). */
+  onMade: (made: Made | null) => void;
 }
 
 const nameOf = (id: string) => CATEGORY_LABELS[id] ?? { label: id, emoji: '✨', description: '' };
@@ -118,16 +127,124 @@ function ThemeMix({ alphabet, onMix }: { alphabet: Alphabet; onMix: Props['onMix
   );
 }
 
+/** Why AI-made letters can't be made, in words for the grown-up running the station. */
+function blockedWhy(code: string): string {
+  switch (code) {
+    case 'server_not_connected':
+      return 'To make them, connect Figma in claude.ai Settings → Connectors.';
+    case 'needs_reauth':
+      return 'Figma needs reconnecting in claude.ai Settings → Connectors.';
+    case 'selection_required':
+      return 'Choose which Figma connector to use when Claude asks, then reload.';
+    case 'not_in_manifest':
+    case 'not_granted':
+    case 'consent_required':
+      return 'Making pictures with Figma wasn’t allowed on this page. Allow it from the page’s Permissions menu and reload.';
+    case 'blocked_by_policy':
+    case 'approval_required':
+      return 'Your organisation doesn’t allow this page to use Figma.';
+    case 'tool_error':
+      return 'Figma couldn’t make the pictures (its AI credits may have run out).';
+    default:
+      return 'They can’t be made here right now.';
+  }
+}
+
+/** Letters made with AI out of the kid's own material: on, off, or asked for but not possible here. */
+function MadeCard({ alphabet, asked, reading, onMade }: { alphabet: Alphabet; asked: Made | null; reading: Reading | null; onMade: Props['onMade'] }) {
+  const { made, madeBlocked, madeMissed, done, total } = alphabet;
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  useEffect(() => setName(asked?.material ?? reading?.material ?? ''), [asked, reading]);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const material = name.trim();
+    if (!material) return;
+    // Keep the look Claude saw while the kid keeps its name for the material.
+    const same = reading && reading.material.toLowerCase() === material.toLowerCase();
+    onMade({ material, look: same ? reading.look : '', theme: same ? reading.theme : undefined });
+    setEditing(false);
+  };
+  const form = (
+    <form className="made-form" onSubmit={submit}>
+      <label htmlFor="made-material" className="field-label">
+        Make every letter from
+      </label>
+      <input id="made-material" value={name} maxLength={60} placeholder="chocolates" onChange={(e) => setName(e.target.value)} />
+      <button type="submit" className="btn small yellow" disabled={!name.trim()}>
+        ✨ Make them
+      </button>
+      {editing && (
+        <button type="button" className="btn small" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      )}
+    </form>
+  );
+
+  if (asked && madeBlocked) {
+    return (
+      <div className="card made-card alert" role="status">
+        <p>
+          <strong>✨ Letters made of {asked.material} can’t be made here.</strong> {blockedWhy(madeBlocked)} For now your other letters come from real object alphabets.
+        </p>
+        <button className="btn small" onClick={() => onMade(null)}>
+          OK, use real object alphabets
+        </button>
+      </div>
+    );
+  }
+  if (made) {
+    return (
+      <div className="card made-card on">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <div>
+            <p className="section-label" style={{ margin: 0 }}>✨ All made of {made.material}</p>
+            <span className="help">
+              {done < total ? `AI is making your other letters out of ${made.material}, like yours: ${done} of ${total} done.` : `AI made your other letters out of ${made.material}, like yours.`}
+            </span>
+          </div>
+          {!editing && (
+            <div className="row tight">
+              <button className="btn small" onClick={() => setEditing(true)}>
+                Change it
+              </button>
+              <button className="btn small" onClick={() => onMade(null)}>
+                Use real object alphabets
+              </button>
+            </div>
+          )}
+        </div>
+        {editing && form}
+        {madeMissed.length > 0 && (
+          <p className="help" style={{ marginTop: 8 }}>
+            We couldn’t make {madeMissed.join(' ')} yet, so {madeMissed.length > 1 ? 'they come' : 'it comes'} from a real object alphabet. Press <strong>Try another</strong> to make{' '}
+            {madeMissed.length > 1 ? 'them' : 'it'} again.
+          </p>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="card made-card">
+      <p className="section-label" style={{ margin: 0 }}>✨ Want every letter made of the same thing?</p>
+      <span className="help">{reading && !reading.same ? `Your letters look like ${reading.material} and more. ` : ''}AI can make the rest of your alphabet out of what you used.</span>
+      {form}
+    </div>
+  );
+}
+
 /** The kid's letters plus real object alphabets, in one or more themes, for all the others. */
-export function GrowStep({ alphabet, captured, onMix, onAlphabet, onReroll, onAddMore }: Props) {
-  const { chars, grown, done, total, failed, category, themes, themeOf, sets, nextSet, options } = alphabet;
+export function GrowStep({ alphabet, captured, onMix, onAlphabet, onReroll, onAddMore, canMake, asked, reading, onMade }: Props) {
+  const { chars, grown, done, total, failed, category, themes, themeOf, sets, nextSet, options, made } = alphabet;
   const [selected, setSelected] = useState<string | null>(null);
   const finished = done >= total;
   const yours = [...captured.keys()].join(' ');
   const sel = selected ?? chars.find((c) => !captured.has(c) && grown.has(c)) ?? null;
   // Ideas from the theme this letter comes from (the main theme for the kid's own letters).
   const selTheme = (sel && themeOf.get(sel)) || category;
-  const ideas = sel && selTheme ? ideasFor(sel, selTheme) : [];
+  // Other makers' ideas come from the library's themes, so not while everything is AI-made.
+  const ideas = sel && selTheme && !made ? ideasFor(sel, selTheme) : [];
   const selGlyph = sel ? (grown.get(sel) ?? captured.get(sel) ?? null) : null;
   const about = selGlyph?.picture.kind === 'art' ? selGlyph.picture : null;
   const set = sets[0];
@@ -137,12 +254,21 @@ export function GrowStep({ alphabet, captured, onMix, onAlphabet, onReroll, onAd
       <h1>
         <span className="tag">{finished ? 'Your whole alphabet!' : 'Finding your letters…'}</span>
       </h1>
-      <p>
-        We matched your <strong>{yours}</strong> to alphabets made of real things like yours, and used them for all the other letters. Mix in more themes below. Don't like a letter? Press{' '}
-        <strong>Try another</strong>.
-      </p>
+      {made ? (
+        <p>
+          Your <strong>{yours}</strong> {captured.size > 1 ? 'are' : 'is'} made of {made.material}, so AI is making all the other letters out of {made.material} too. Don't like a letter? Press{' '}
+          <strong>Try another</strong>.
+        </p>
+      ) : (
+        <p>
+          We matched your <strong>{yours}</strong> to alphabets made of real things like yours, and used them for all the other letters. Mix in more themes below. Don't like a letter? Press{' '}
+          <strong>Try another</strong>.
+        </p>
+      )}
 
-      <div className="card made-from">
+      {canMake && <MadeCard alphabet={alphabet} asked={asked} reading={reading} onMade={onMade} />}
+
+      <div className="card made-from" hidden={!!made}>
         <ThemeMix alphabet={alphabet} onMix={onMix} />
         {set && (
           <div className="row" style={{ marginTop: 12, justifyContent: 'space-between' }}>
@@ -200,7 +326,12 @@ export function GrowStep({ alphabet, captured, onMix, onAlphabet, onReroll, onAd
             <div key={ch} className={`alpha-tile ${own ? 'own' : ''} ${g ? 'ready' : 'waiting'} ${ch === sel ? 'picked' : ''}`}>
               <span className="alpha-char">{ch}</span>
               {own && <span className="alpha-badge" title="You made this one">📷</span>}
-              {!own && themes.length > 1 && themeOf.get(ch) && (
+              {!own && g?.id.startsWith('ai|') && (
+                <span className="alpha-badge" title="Made with AI">
+                  ✨
+                </span>
+              )}
+              {!own && !made && themes.length > 1 && themeOf.get(ch) && (
                 <span className="alpha-badge" title={nameOf(themeOf.get(ch)!).label}>
                   {nameOf(themeOf.get(ch)!).emoji}
                 </span>

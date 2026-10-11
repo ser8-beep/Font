@@ -1,6 +1,7 @@
 import type { RGBAImage } from './core/image';
 import type { Analysis, LetterRegion } from './core/segment';
 import { DEFAULT_DESIGN, type Design } from './design';
+import type { Made } from './made';
 
 export interface Photo {
   id: string;
@@ -58,6 +59,10 @@ export interface Snapshot {
   mix: Record<string, number> | null;
   /** Letter-library alphabet the kid picked (null = the best one for the category). */
   alphabet: string | null;
+  /** The rest of the alphabet is AI-made from this material (null = from the letter library). */
+  made: Made | null;
+  /** The kid chose the letter library over AI-made letters, so the app no longer suggests them. */
+  madeOff: boolean;
 }
 
 export interface AppState extends Snapshot {
@@ -81,6 +86,8 @@ export type Action =
   | { type: 'mix'; mix: Record<string, number> | null }
   | { type: 'tagPhoto'; photoId: string; theme: string | null }
   | { type: 'alphabet'; alphabet: string | null }
+  /** auto: the app's own suggestion (ignored once the kid has chosen the library). */
+  | { type: 'made'; made: Made | null; auto?: boolean }
   | { type: 'undo' }
   | { type: 'text'; text: string }
   | { type: 'fontName'; name: string }
@@ -98,6 +105,8 @@ export const initialState: AppState = {
   seeds: {},
   mix: null,
   alphabet: null,
+  made: null,
+  madeOff: false,
   text: '',
   fontName: '',
   maker: '',
@@ -107,7 +116,7 @@ export const initialState: AppState = {
   past: [],
 };
 
-const snap = (s: AppState): Snapshot => ({ photos: s.photos, letters: s.letters, step: s.step, currentPhotoId: s.currentPhotoId, seeds: s.seeds, mix: s.mix, alphabet: s.alphabet });
+const snap = (s: AppState): Snapshot => ({ photos: s.photos, letters: s.letters, step: s.step, currentPhotoId: s.currentPhotoId, seeds: s.seeds, mix: s.mix, alphabet: s.alphabet, made: s.made, madeOff: s.madeOff });
 const remember = (s: AppState) => [...s.past, snap(s)].slice(-60);
 
 export function reducer(s: AppState, a: Action): AppState {
@@ -145,6 +154,10 @@ export function reducer(s: AppState, a: Action): AppState {
       };
     case 'alphabet':
       return { ...s, past: remember(s), alphabet: a.alphabet, seeds: {} };
+    case 'made':
+      // The app's suggestion isn't a step to undo (undoing it would only bring it back).
+      if (a.auto) return s.madeOff || s.made ? s : { ...s, made: a.made, seeds: {} };
+      return { ...s, past: remember(s), made: a.made, madeOff: !a.made, seeds: {} };
     case 'reroll':
       return { ...s, past: remember(s), seeds: { ...s.seeds, [a.char]: (s.seeds[a.char] ?? 0) + 1 } };
     case 'undo': {
