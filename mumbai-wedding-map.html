@@ -1,4 +1,6 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Mumbai Wedding Map</title>
+<meta name="claude:search" content="An interactive map of Mumbai's western suburbs and Powai with pins for home and each wedding event, plus a three-day schedule from 15 to 17 January. Tap a day or a place to zoom the map to it. Each place links to Google Maps. A wedding venue map and event itinerary.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -111,6 +113,28 @@ svg.map { display: block; width: 100%; height: 100%; user-select: none; }
 .scale line { stroke: var(--muted); stroke-width: 1.5; }
 
 aside { display: grid; gap: 12px; min-width: 0; }
+.days { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .days { grid-template-columns: minmax(0, 1fr); } }
+.day { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
+.day h2 { margin: 0; display: flex; align-items: baseline; gap: 10px; font-weight: 400; }
+.day .dnum { font-family: var(--f-display); font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; }
+.day .dname { font-size: 13px; color: var(--muted); line-height: 1.3; }
+.day .dname b { display: block; color: var(--ink); font-weight: 600; font-size: 14px; }
+.ev {
+  --c: var(--ink);
+  display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left;
+  width: 100%; background: transparent; border: 0; border-top: 1px solid var(--rule); padding: 10px 0 2px;
+  font: inherit; color: inherit; cursor: pointer; min-height: 44px;
+}
+.ev:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ev i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.ev span { display: grid; line-height: 1.3; }
+.ev strong { font-weight: 600; color: var(--c); }
+.ev small { color: var(--muted); font-size: 13px; }
+.ev:hover small { color: var(--ink); }
+.countdown { font-size: 13px; color: var(--muted); }
+.countdown b { color: var(--ink); font-weight: 600; }
+.chip.dated { border: 0; background: var(--c); color: #fff; font-weight: 600; }
 .list { display: grid; gap: 10px; }
 .venue {
   --c: var(--ink);
@@ -147,8 +171,11 @@ footer { font-size: 12px; color: var(--muted); }
   <header>
     <div class="eyebrow">Mumbai &middot; Western suburbs to Powai</div>
     <h1>Our Mumbai Wedding Map</h1>
-    <p class="lede">Home, the haldi, the wedding, the lunch and the reception, all on one map. Tap a place to zoom in, or use the buttons to jump between the Kandivali&ndash;Borivali side and Powai.</p>
+    <p class="lede">Three days, from the haldi in Powai to the reception back in Powai. Tap a day&rsquo;s event or a place on the map to zoom in.</p>
+    <p class="countdown" id="countdown"></p>
   </header>
+
+  <section class="days" id="days" aria-label="Schedule"></section>
 
   <div class="layout">
     <section class="mapcard" aria-label="Map">
@@ -191,7 +218,7 @@ footer { font-size: 12px; color: var(--muted); }
       <div class="next">
         <strong>Still to add</strong>
         <ul>
-          <li>Date and time for each event</li>
+          <li>Start time for each event</li>
           <li>A checklist of tasks for each event</li>
           <li>The overall timeline</li>
         </ul>
@@ -210,12 +237,17 @@ footer { font-size: 12px; color: var(--muted); }
 
   var places = [
     { id: "home", kind: "Home", glyph: "H", name: "Alaknanda Building", area: "Kandivali East", lon: 72.8665, lat: 19.2050, q: "Alaknanda Building Kandivali Mumbai", approx: "Pin is approximate. Send the exact location to fix it.", side: "below", date: null },
-    { id: "haldi", kind: "Haldi", glyph: "Ha", name: "Powai", area: "Hiranandani Gardens area", lon: 72.9055, lat: 19.1180, q: "Hiranandani Gardens Powai Mumbai", approx: "Exact haldi venue to be confirmed.", side: "left", date: null },
-    { id: "wedding", kind: "Wedding", glyph: "W", name: "Tarkeshwar Mahadev Mandir", area: "Thakur Village, Kandivali East", lon: 72.8766, lat: 19.2093, q: "Tarkeshwar Mahadev Mandir Thakur Village Kandivali East Mumbai", side: "right", date: null },
-    { id: "lunch", kind: "Wedding lunch", glyph: "L", name: "Blabber All Day", area: "Esspee Tower, Dattapada Road, Borivali East", lon: 72.8642, lat: 19.2287, q: "Blabber All Day Esspee Tower Dattapada Road Borivali East", side: "right", date: null },
-    { id: "reception", kind: "Reception", glyph: "R", name: "Athena Banquet", area: "Supreme Business Park, Hiranandani Gardens, Powai", lon: 72.9132, lat: 19.1212, q: "Athena Banquet Supreme Business Park Powai", side: "right", date: null }
+    { id: "haldi", kind: "Haldi", glyph: "Ha", name: "Powai", area: "Hiranandani Gardens area", lon: 72.9055, lat: 19.1180, q: "Hiranandani Gardens Powai Mumbai", approx: "Exact haldi venue to be confirmed.", side: "left", date: "2027-01-15" },
+    { id: "wedding", kind: "Wedding", glyph: "W", name: "Tarkeshwar Mahadev Mandir", area: "Thakur Village, Kandivali East", lon: 72.8766, lat: 19.2093, q: "Tarkeshwar Mahadev Mandir Thakur Village Kandivali East Mumbai", side: "right", date: "2027-01-16" },
+    { id: "lunch", kind: "Wedding lunch", glyph: "L", name: "Blabber All Day", area: "Esspee Tower, Dattapada Road, Borivali East", lon: 72.8642, lat: 19.2287, q: "Blabber All Day Esspee Tower Dattapada Road Borivali East", approx: "Date assumed to be the wedding day.", side: "right", date: "2027-01-16" },
+    { id: "reception", kind: "Reception", glyph: "R", name: "Athena Banquet", area: "Supreme Business Park, Hiranandani Gardens, Powai", lon: 72.9132, lat: 19.1212, q: "Athena Banquet Supreme Business Park Powai", side: "right", date: "2027-01-17" }
   ];
   var home = places[0];
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function ymd(str) { var a = str.split("-"); return new Date(+a[0], a[1] - 1, +a[2]); } // local date, not UTC
+  function fmt(str) { var d = ymd(str); return WD[d.getDay()] + " " + d.getDate() + " " + MO[d.getMonth()]; }
+  places.forEach(function (p) { p.when = p.date ? fmt(p.date) : ""; });
 
   function km(a, b) {
     var R = 6371, toR = Math.PI / 180;
@@ -245,7 +277,7 @@ footer { font-size: 12px; color: var(--muted); }
     if (p.id === "home") el("path", { "class": "house", d: HOUSE }, inner);
     else { var gl = el("text", { "class": "glyph", x: 0, y: 0.5 }, inner); gl.textContent = p.glyph; }
     var tag = el("g", { "class": "tag" }, inner);
-    var t1 = el("text", { "class": "kind", y: -7 }, tag); t1.textContent = p.kind;
+    var t1 = el("text", { "class": "kind", y: -7 }, tag); t1.textContent = p.kind + (p.when ? " \u00b7 " + p.when : "");
     var t2 = el("text", { y: 8 }, tag); t2.textContent = p.name;
     p.g = g; p.inner = inner; p.tag = tag; p.t1 = t1; p.t2 = t2;
     pinEls[p.id] = g;
@@ -269,6 +301,38 @@ footer { font-size: 12px; color: var(--muted); }
   layoutTags();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutTags);
 
+  // ---- schedule by day ----
+  var dayBox = document.getElementById("days");
+  var dates = [];
+  places.forEach(function (p) { if (p.date && dates.indexOf(p.date) < 0) dates.push(p.date); });
+  dates.sort();
+  dates.forEach(function (ds) {
+    var d = ymd(ds);
+    var col = document.createElement("article");
+    col.className = "day";
+    var full = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()];
+    col.innerHTML = '<h2><span class="dnum">' + d.getDate() + '</span><span class="dname"><b>' + full + '</b>' + MO[d.getMonth()] + ' ' + d.getFullYear() + '</span></h2>';
+    places.filter(function (p) { return p.date === ds; }).forEach(function (p) {
+      var b = document.createElement("button");
+      b.className = "ev"; b.type = "button"; b.id = "ev-" + p.id;
+      b.style.setProperty("--c", "var(--" + p.id + ")");
+      b.innerHTML = '<i aria-hidden="true"></i><span><strong>' + p.kind + '</strong><small>' + p.name + ' &middot; ' + p.area.split(",").pop().trim() + '</small></span>';
+      b.addEventListener("click", function () { select(p.id, true); document.getElementById("mapbox").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" }); });
+      col.appendChild(b);
+    });
+    dayBox.appendChild(col);
+  });
+  // countdown to the first event, from the viewer's local date
+  (function () {
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var first = ymd(dates[0]), last = ymd(dates[dates.length - 1]);
+    var n = Math.round((first - today) / 864e5), cd = document.getElementById("countdown");
+    if (n > 1) cd.innerHTML = "<b>" + n + " days</b> to the haldi.";
+    else if (n === 1) cd.innerHTML = "<b>Tomorrow</b> is the haldi.";
+    else if (today <= last) cd.innerHTML = "<b>The celebrations are on.</b>";
+    else cd.hidden = true;
+  })();
+
   // ---- list ----
   var list = document.getElementById("list");
   var cardEls = {};
@@ -285,7 +349,7 @@ footer { font-size: 12px; color: var(--muted); }
         '<div class="addr">' + p.area + '</div>' +
         (p.approx ? '<div class="approx">' + p.approx + '</div>' : '') +
         '<div class="meta">' +
-          (p === home ? '' : '<span class="chip">Date to be added</span>') +
+          (p.when ? '<span class="chip dated">' + p.when + '</span>' : '') +
           '<span class="dist">' + dist + '</span>' +
           '<a href="' + gmaps(p.q) + '" target="_blank" rel="noopener">Google Maps</a>' +
         '</div>' +
@@ -314,7 +378,6 @@ footer { font-size: 12px; color: var(--muted); }
   };
   var vb = VIEWS.all.slice();
   var anim = null;
-  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function apply() {
     svg.setAttribute("viewBox", vb.join(" "));
@@ -384,7 +447,7 @@ footer { font-size: 12px; color: var(--muted); }
     var p = places.filter(function (q) { return q.id === id; })[0];
     var cap = document.getElementById("mapcap");
     cap.style.setProperty("--c", "var(--" + p.id + ")");
-    cap.innerHTML = "<small>" + p.kind + "</small>" + p.name;
+    cap.innerHTML = "<small>" + p.kind + (p.when ? " \u00b7 " + p.when : "") + "</small>" + p.name;
     pinLayer.appendChild(p.g); // bring to front
     if (zoom) {
       var near = (id === "haldi" || id === "reception") ? "powai" : "north";
